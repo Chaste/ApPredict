@@ -40,15 +40,73 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <boost/assign/list_of.hpp>
 #include <cxxtest/TestSuite.h>
 
+#include <algorithm>
+#include <fstream>
+#include <string>
+#include <vector>
+
 #include <boost/shared_ptr.hpp>
 #include "ApPredictMethods.hpp"
 #include "CommandLineArgumentsMocker.hpp"
 #include "FileFinder.hpp"
-#include "NumericFileComparison.hpp"
 #include "SetupModel.hpp"
 
 class TestApPredict : public CxxTest::TestSuite
 {
+private:
+    /** Read a two column (time, voltage) trace file with a header line. */
+    void ReadVoltageTrace(const FileFinder& rFile, std::vector<double>& rTimes, std::vector<double>& rVoltages)
+    {
+        std::ifstream file(rFile.GetAbsolutePath().c_str());
+        TS_ASSERT(file.is_open());
+        std::string header;
+        std::getline(file, header);
+        double time, voltage;
+        while (file >> time >> voltage)
+        {
+            rTimes.push_back(time);
+            rVoltages.push_back(voltage);
+        }
+    }
+
+    /**
+     * Compare a voltage trace with a reference trace. Traces are output at CVODE's internal time steps,
+     * which needn't match the reference times (and can vary a little between platforms), so we linearly
+     * interpolate the generated trace onto the reference times and compare the voltages there.
+     */
+    void CompareVoltageTraceWithReference(const FileFinder& rGenerated, const FileFinder& rReference, double tolerance)
+    {
+        TS_ASSERT(rGenerated.IsFile());
+        TS_ASSERT(rReference.IsFile());
+        std::vector<double> times, voltages, ref_times, ref_voltages;
+        ReadVoltageTrace(rGenerated, times, voltages);
+        ReadVoltageTrace(rReference, ref_times, ref_voltages);
+        TS_ASSERT_LESS_THAN(1u, times.size());
+        TS_ASSERT_LESS_THAN(1u, ref_times.size());
+
+        // The traces should cover the same window of time.
+        TS_ASSERT_DELTA(times.front(), ref_times.front(), 1e-6);
+        TS_ASSERT_DELTA(times.back(), ref_times.back(), 1e-6);
+
+        double max_difference = 0.0;
+        double time_of_max_difference = 0.0;
+        for (unsigned i = 0; i < ref_times.size(); i++)
+        {
+            // Find the generated interval containing this reference time.
+            unsigned upper = std::upper_bound(times.begin(), times.end(), ref_times[i]) - times.begin();
+            upper = std::min(std::max(upper, 1u), (unsigned)(times.size() - 1u));
+            const double fraction = (ref_times[i] - times[upper - 1]) / (times[upper] - times[upper - 1]);
+            const double interpolated = voltages[upper - 1] + fraction * (voltages[upper] - voltages[upper - 1]);
+            if (fabs(interpolated - ref_voltages[i]) > max_difference)
+            {
+                max_difference = fabs(interpolated - ref_voltages[i]);
+                time_of_max_difference = ref_times[i];
+            }
+        }
+        TSM_ASSERT_LESS_THAN("Largest difference from reference trace is at time " + std::to_string(time_of_max_difference) + "ms",
+                             max_difference, tolerance);
+    }
+
 public:
     /**
      *
@@ -177,11 +235,7 @@ public:
 
             FileFinder generated_file("ApPredict_output/conc_0_voltage_trace.dat", RelativeTo::ChasteTestOutput);
             FileFinder reference_file("projects/ApPredict/test/data/hund_rudy_default_stimulus.dat", RelativeTo::ChasteSourceRoot);
-            TS_ASSERT(generated_file.IsFile());
-            TS_ASSERT(reference_file.IsFile());
-
-            NumericFileComparison comparer(generated_file, reference_file);
-            TS_ASSERT(comparer.CompareFiles(1.5e-2));
+            CompareVoltageTraceWithReference(generated_file, reference_file, 1.5e-2);
 
             std::vector<double> apd90s = methods.GetApd90s();
             TS_ASSERT_EQUALS(apd90s.size(), 2u);
@@ -197,11 +251,7 @@ public:
 
             FileFinder generated_file("ApPredict_output2/conc_0_voltage_trace.dat", RelativeTo::ChasteTestOutput);
             FileFinder reference_file("projects/ApPredict/test/data/hund_rudy_modified_stimulus.dat", RelativeTo::ChasteSourceRoot);
-            TS_ASSERT(generated_file.IsFile());
-            TS_ASSERT(reference_file.IsFile());
-
-            NumericFileComparison comparer(generated_file, reference_file);
-            TS_ASSERT(comparer.CompareFiles(1.5e-2));
+            CompareVoltageTraceWithReference(generated_file, reference_file, 1.5e-2);
 
             std::vector<double> apd90s = methods.GetApd90s();
             TS_ASSERT_EQUALS(apd90s.size(), 2u);

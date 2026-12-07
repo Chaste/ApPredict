@@ -13,6 +13,7 @@ TestLookupTableBackwardsCompatibility.hpp
 TestLogisticDistribution.hpp
 TestMakeALookupTable.hpp
 TestMetadataCellmlModels.hpp
+TestPaceSolver.hpp
 TestParameterBox.hpp
 TestPkpdReader.hpp
 TestTorsadePredict.hpp

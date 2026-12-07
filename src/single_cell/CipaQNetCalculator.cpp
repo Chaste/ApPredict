@@ -39,6 +39,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // ApPredict includes
 #include "CipaQNetCalculator.hpp"
+#include "PaceSolver.hpp"
 #include "ohara_rudy_cipa_v1_2017Cvode.hpp"
 
 CipaQNetCalculator::CipaQNetCalculator(boost::shared_ptr<AbstractCvodeCell> pModel)
@@ -58,9 +59,9 @@ CipaQNetCalculator::CipaQNetCalculator(boost::shared_ptr<AbstractCvodeCell> pMod
 
 double CipaQNetCalculator::ComputeQNet()
 {
-    const double maximum_time_step = mpStimulus->GetDuration();
-    const double sampling_interval = 0.01; //ms
-    OdeSolution detailed_solution = mpModel->Solve(0, mpStimulus->GetPeriod(), maximum_time_step, sampling_interval);
+    // Record the solution at every internal CVODE step: this resolves the currents accurately where they
+    // change quickly, and is much cheaper than sampling the whole pace at a fine regular interval.
+    OdeSolution detailed_solution = PaceSolver::SolvePacesRecordingInternalSteps(mpModel, 1u);
 
     std::vector<double> times = detailed_solution.rGetTimes();
     std::vector<double> voltages = detailed_solution.GetAnyVariable("membrane_voltage");
@@ -98,9 +99,6 @@ double CipaQNetCalculator::ComputeQNet()
     std::vector<double> i_to = detailed_solution.GetAnyVariable("membrane_transient_outward_current");
     std::vector<double> i_net(i_cal.size());
 
-    // assume equal spacing and convert from milliseconds to seconds.
-    const double timestep_in_seconds = (detailed_solution.rGetTimes()[1] - detailed_solution.rGetTimes()[0]) / 1000.0;
-
     // Integrate over the whole AP.
     double q_net = 0.0; // Charge
     i_net[0] = i_cal[0] + i_nal[0] + i_kr[0] + i_ks[0] + i_k1[0] + i_to[0]; // Current
@@ -109,7 +107,8 @@ double CipaQNetCalculator::ComputeQNet()
     {
         i_net[i] = i_cal[i] + i_nal[i] + i_kr[i] + i_ks[i] + i_k1[i] + i_to[i]; // uA/uF
 
-        // Hack in a trapezium rule for the integral, should be enough accuracy with this time resolution.
+        // Trapezium rule over each (irregularly spaced) CVODE time step, converting from milliseconds to seconds.
+        const double timestep_in_seconds = (times[i] - times[i - 1]) / 1000.0;
         q_net += timestep_in_seconds * 0.5 * (i_net[i] + i_net[i - 1]); // Coulomb is Amps * seconds (rather than milliseconds), so integral in uC/uF.
     }
 

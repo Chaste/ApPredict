@@ -68,7 +68,6 @@ public:
      */
     OdeSolution RunSteadyPacingExperiment()
     {
-        double printing_timestep = 0.1;
         return this->SteadyStatePacingExperiment(mpModel,
                                                  mApd90,
                                                  mApd50,
@@ -76,8 +75,7 @@ public:
                                                  mPeak,
                                                  mPeakTime,
                                                  mCaMax,
-                                                 mCaMin,
-                                                 printing_timestep);
+                                                 mCaMin);
     }
 
     /**
@@ -88,7 +86,6 @@ public:
      */
     OdeSolution RunSteadyPacingExperiment(double conc)
     {
-        double printing_timestep = 0.1;
         return this->SteadyStatePacingExperiment(mpModel,
                                                  mApd90,
                                                  mApd50,
@@ -97,7 +94,6 @@ public:
                                                  mPeakTime,
                                                  mCaMax,
                                                  mCaMin,
-                                                 printing_timestep,
                                                  conc);
     }
 

@@ -105,6 +105,10 @@ private:
     /**
      * A helper method, only available to this class.
      *
+     * Solves the model for the paces to be analysed, recording the solution at every internal
+     * CVODE time step (see PaceSolver), and analyses them. Upstroke velocities use the exact
+     * dV/dt from the model's right-hand side.
+     *
      * @param pModel  A boost shared pointer to a cardiac cell model, with a
      * RegularStimulus
      * @param rApd90  double to populate with the postprocessed APD90 (ms)
@@ -117,25 +121,25 @@ private:
      * concentration
      * @param rCaMin double to populate with the minimum cytosolic calcium
      * concentration
-     * @param maximumTimeStep  The maximum CVODE time step to use (ms).
-     * @param printingTimeStep  the printing time step to use (defaults to 1ms).
+     * @param s1_period  The period of the regular stimulus (ms).
      * @param conc  [optional] concentration argument (only used for more helpful
      * warning messages).
      *
-     * @return the solution of the ODE.
+     * @return the solution of the ODE (at irregularly spaced times).
      */
     OdeSolution PerformAnalysisOfMultiplePaces(
         boost::shared_ptr<AbstractCvodeCell> pModel, double& rApd90,
         double& rApd50, double& rUpstroke, double& rPeak, double& rPeakTime, double& rCaMax,
-        double& rCaMin, const double s1_period, const double maximumTimeStep,
-        const double printingTimeStep, const double conc);
+        double& rCaMin, const double s1_period, const double conc);
 
     /**
      * Analyse a voltage trace of the last three paces (starting at time 0) of a
      * steady pacing experiment, populating AP markers and setting any error code and message.
      *
-     * @param rTimes  The times at which the voltage was recorded (ms).
+     * @param rTimes  The times at which the voltage was recorded (ms), need not be regularly spaced.
      * @param rVoltages  The membrane voltage (mV).
+     * @param rVoltageDerivatives  The exact time derivative of the membrane voltage at each time (mV/ms),
+     * used for upstroke velocities. If this is empty, finite differences of the voltage are used instead.
      * @param s1_period  The period of the regular stimulus (ms).
      * @param stimulusStartTime  The start time of the regular stimulus (ms).
      * @param rApd90  double to populate with the postprocessed APD90 (ms)
@@ -148,7 +152,7 @@ private:
      * @return whether any action potentials were recorded (even if an error code was then set).
      */
     bool AnalyseVoltageTrace(const std::vector<double>& rTimes, const std::vector<double>& rVoltages,
-                             const double s1_period, const double stimulusStartTime, double& rApd90,
+                             const std::vector<double>& rVoltageDerivatives, const double s1_period, const double stimulusStartTime, double& rApd90,
                              double& rApd50, double& rUpstroke, double& rPeak, double& rPeakTime,
                              const double conc);
 
@@ -221,7 +225,10 @@ protected:
      * has been set.
      *
      * Optionally you can state a concentration (for more helpful warning
-     * messages) and printing time step.
+     * messages).
+     *
+     * The paces that are analysed are solved recording the solution at every internal CVODE
+     * time step (see PaceSolver), so the returned solution is not regularly spaced in time.
      *
      * @param pModel  A boost shared pointer to a cardiac cell model, with a RegularStimulus.
      * @param rApd90  double to populate with the postprocessed APD90 (ms)
@@ -231,7 +238,6 @@ protected:
      * @param rPeak  double to populate with the time of postprocessed peak voltage (mV)
      * @param rCaMax  double to populate with the maximum of calcium transient (mM)
      * @param rCaMin  double to populate with the minimum of calcium transient (mM)
-     * @param printingTimeStep  the printing time step to use (defaults to 1ms).
      * @param conc  [optional] concentration argument (only used for more helpful warning messages).
      *
      * @return the solution of the ODE.
@@ -240,7 +246,6 @@ protected:
         boost::shared_ptr<AbstractCvodeCell> pModel, double& rApd90,
         double& rApd50, double& rUpstroke, double& rPeak, double& rPeakTime, double& rCaMax,
         double& rCaMin,
-        const double printingTimeStep = 1, // ms
         const double conc = DOUBLE_UNSET);
 
     /**

@@ -33,6 +33,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
+#include <algorithm>
 #include <cmath>
 #include <cassert>
 
@@ -60,8 +61,10 @@ ActionPotentialDownsampler::ActionPotentialDownsampler(const std::string& rFolde
 
     assert(rTimes.size()>0);
     double start_time_for_this_pace = rTimes[0] + stimulusStart;
-    double dt = rTimes[1] - rTimes[0];
-    unsigned start_index = static_cast<unsigned>(floor(windowStart / dt));
+    // The first time point at (or within rounding error after) the start of the window.
+    // Times need not be regularly spaced.
+    const double window_start_time = rTimes[0] + windowStart - 1e-9;
+    unsigned start_index = std::lower_bound(rTimes.begin(), rTimes.end(), window_start_time) - rTimes.begin();
 
     for (unsigned i=start_index; i<rVoltages.size(); i++)
     {
