@@ -36,12 +36,14 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Standard headers
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 // Chaste includes
 #include "SteadyStateRunner.hpp"
 
 // ApPredict includes
 #include "AbstractActionPotentialMethod.hpp"
+#include "PaceSolver.hpp"
 
 /**
  * The number of paces we analyse at the end of a steady pacing experiment.
@@ -193,7 +195,6 @@ OdeSolution AbstractActionPotentialMethod::SteadyStatePacingExperiment(
     double &rPeakTime,
     double &rCaMax,
     double &rCaMin,
-    const double printingTimeStep,
     const double conc)
 {
     mRunYet = true;
@@ -208,12 +209,6 @@ OdeSolution AbstractActionPotentialMethod::SteadyStatePacingExperiment(
      */
     bool skip_steady_state_calculation = false;
 
-    // Get the stimulus parameters and make sure the maximum timestep is the
-    // minimum of
-    // * stimulus duration
-    // or
-    // * printing time step.
-
     if (!boost::dynamic_pointer_cast<RegularStimulus>(
             pModel->GetStimulusFunction()))
     {
@@ -227,16 +222,6 @@ OdeSolution AbstractActionPotentialMethod::SteadyStatePacingExperiment(
     unsigned voltage_index = pModel->GetSystemInformation()->GetStateVariableIndex("membrane_voltage");
 
     double s1_period = p_default_stimulus->GetPeriod();
-    double s_duration = p_default_stimulus->GetDuration();
-    double maximum_time_step; // ms
-    if (printingTimeStep > s_duration)
-    {
-        maximum_time_step = s_duration;
-    }
-    else
-    {
-        maximum_time_step = printingTimeStep;
-    }
 
     const unsigned num_initial_check_paces = 2u;
 
@@ -245,10 +230,7 @@ OdeSolution AbstractActionPotentialMethod::SteadyStatePacingExperiment(
     // If it doesn't we don't bother pursuing this concentration and we skip
     // running to steady state.
     {
-        pModel->SetMaxSteps(100000 + 10 * s1_period);
-        OdeSolution solution = pModel->Solve(0, num_initial_check_paces * s1_period, maximum_time_step,
-                                             printingTimeStep); // Maximum timestep here is usually
-        // the printing time step
+        OdeSolution solution = PaceSolver::SolvePacesRecordingInternalSteps(pModel, num_initial_check_paces);
         std::vector<double> voltages = solution.GetVariableAtIndex(voltage_index);
 
         // Get voltage properties using an action potential threshold
@@ -322,14 +304,14 @@ OdeSolution AbstractActionPotentialMethod::SteadyStatePacingExperiment(
 
     OdeSolution solution = PerformAnalysisOfMultiplePaces(
         pModel, rApd90, rApd50, rUpstroke, rPeak, rPeakTime, rCaMax, rCaMin,
-        s1_period, maximum_time_step, printingTimeStep, conc);
+        s1_period, conc);
 
     if (mRepeat)
     {
         // std::cout << "Repeating simulation to order alternans APs consistently...\n";
         solution = PerformAnalysisOfMultiplePaces(
             pModel, rApd90, rApd50, rUpstroke, rPeak, rPeakTime, rCaMax, rCaMin,
-            s1_period, maximum_time_step, printingTimeStep, conc);
+            s1_period, conc);
     }
 
     return solution;
@@ -352,24 +334,23 @@ OdeSolution AbstractActionPotentialMethod::PerformAnalysisOfMultiplePaces(
     double &rCaMax,
     double &rCaMin,
     const double s1_period,
-    const double maximumTimeStep,
-    const double printingTimeStep,
     const double conc)
 {
     mRepeat = false;
 
-    pModel->SetMaxSteps(NUM_PACES_TO_ANALYSE * (100000 + 10 * s1_period)); // Internal ODE solver steps, not paces!
-    OdeSolution solution = pModel->Solve(0, NUM_PACES_TO_ANALYSE * s1_period, maximumTimeStep,
-                                         printingTimeStep); // Get plenty of detail on these
-    // paces for analysis.
+    // Record the solution at every internal CVODE step, which gives plenty of detail on these
+    // paces for analysis (particularly the upstroke) without forcing small steps everywhere.
+    OdeSolution solution = PaceSolver::SolvePacesRecordingInternalSteps(pModel, NUM_PACES_TO_ANALYSE);
 
     const unsigned voltage_index = pModel->GetSystemInformation()->GetStateVariableIndex("membrane_voltage");
     std::vector<double> voltages = solution.GetVariableAtIndex(voltage_index);
+    // Exact dV/dt from the model's right-hand side, for upstroke velocities.
+    std::vector<double> voltage_derivatives = PaceSolver::CalculateVoltageDerivatives(pModel, solution);
     boost::shared_ptr<RegularStimulus> p_reg_stim = boost::static_pointer_cast<RegularStimulus>(
         pModel->GetStimulusFunction());
 
-    bool action_potentials_recorded = AnalyseVoltageTrace(solution.rGetTimes(), voltages, s1_period,
-                                                          p_reg_stim->GetStartTime(), rApd90, rApd50,
+    bool action_potentials_recorded = AnalyseVoltageTrace(solution.rGetTimes(), voltages, voltage_derivatives,
+                                                          s1_period, p_reg_stim->GetStartTime(), rApd90, rApd50,
                                                           rUpstroke, rPeak, rPeakTime, conc);
 
     if (action_potentials_recorded)
@@ -406,11 +387,14 @@ void AbstractActionPotentialMethod::AnalyseRecordedVoltageTrace(const std::vecto
     mRepeat = false;
     mRepeatNumber = 1u; // Treat this as the final analysis, as we can't simulate any more paces.
     double apd90, apd50, upstroke, peak, peak_time;
-    AnalyseVoltageTrace(rTimes, rVoltages, s1Period, stimulusStartTime, apd90, apd50, upstroke, peak, peak_time, DOUBLE_UNSET);
+    // We don't know the exact derivatives of recorded data, so upstroke velocities come from finite differences.
+    const std::vector<double> no_voltage_derivatives;
+    AnalyseVoltageTrace(rTimes, rVoltages, no_voltage_derivatives, s1Period, stimulusStartTime, apd90, apd50, upstroke, peak, peak_time, DOUBLE_UNSET);
 }
 
 bool AbstractActionPotentialMethod::AnalyseVoltageTrace(const std::vector<double>& rTimes,
                                                         const std::vector<double>& rVoltages,
+                                                        const std::vector<double>& rVoltageDerivatives,
                                                         const double s1_period,
                                                         const double stimulusStartTime,
                                                         double& rApd90,
@@ -427,10 +411,12 @@ bool AbstractActionPotentialMethod::AnalyseVoltageTrace(const std::vector<double
     // (after a bifurcation)
     // kind of alternans.
 
-    // Get voltage properties
+    // Get voltage properties, using exact voltage derivatives for upstroke velocities if we have them.
     const std::vector<double>& voltages = rVoltages;
-    CellProperties voltage_properties(voltages, rTimes,
-                                      mActionPotentialThreshold);
+    std::unique_ptr<CellProperties> p_voltage_properties = rVoltageDerivatives.empty()
+        ? std::make_unique<CellProperties>(voltages, rTimes, mActionPotentialThreshold)
+        : std::make_unique<CellProperties>(voltages, rTimes, rVoltageDerivatives, mActionPotentialThreshold);
+    CellProperties& voltage_properties = *p_voltage_properties;
     bool action_potentials_recorded = false;
 
     std::vector<double> apd90s;
@@ -493,13 +479,15 @@ bool AbstractActionPotentialMethod::AnalyseVoltageTrace(const std::vector<double
         }
         message << "no action potentials were recorded, cell did not ";
 
-        // Work out whether most of the time was spent above or below threshold
-        double mean_voltage = 0.0;
-        for (unsigned i = 0; i < voltages.size(); i++)
+        // Work out whether most of the time was spent above or below threshold, using a time-weighted
+        // (trapezium rule) mean as the time points need not be regularly spaced.
+        double voltage_integral = 0.0;
+        for (unsigned i = 1; i < voltages.size(); i++)
         {
-            mean_voltage += voltages[i];
+            voltage_integral += 0.5 * (voltages[i] + voltages[i - 1]) * (rTimes[i] - rTimes[i - 1]);
         }
-        mean_voltage /= ((double)(voltages.size()));
+        const double duration = rTimes.back() - rTimes.front();
+        const double mean_voltage = (duration > 0.0) ? voltage_integral / duration : voltages[0];
 
         if (mean_voltage > mActionPotentialThreshold)
         {

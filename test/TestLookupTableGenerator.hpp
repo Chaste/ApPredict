@@ -84,9 +84,12 @@ public:
 
         // Check some of the results
         TS_ASSERT_DELTA(ap_prediction.GetApd90(), 301.4616, 1e-3);
-        TS_ASSERT_DELTA(ap_prediction.GetApd50(), 273.2500, 1e-2);
-        TS_ASSERT_DELTA(ap_prediction.GetPeakVoltage(), 37.3489, 1e-2);
-        TS_ASSERT_DELTA(ap_prediction.GetUpstrokeVelocity(), 307.6467, 2e-1); // Upstroke sensitive to different versions of CVODE
+        // These were 273.2500, 37.3489 and 307.6467 when evaluated on a regular 0.1ms grid with a finite
+        // difference upstroke. They are now evaluated at CVODE's internal steps, with exact dV/dt, and
+        // agree with a 0.001ms resolution reference (273.236, 37.360 and 374.87) much better.
+        TS_ASSERT_DELTA(ap_prediction.GetApd50(), 273.2335, 1e-2);
+        TS_ASSERT_DELTA(ap_prediction.GetPeakVoltage(), 37.3595, 1e-2);
+        TS_ASSERT_DELTA(ap_prediction.GetUpstrokeVelocity(), 374.8445, 2e-1); // Upstroke sensitive to different versions of CVODE
     }
 
     void TestLookupTableMaker1d()

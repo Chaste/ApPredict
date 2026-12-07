@@ -840,7 +840,7 @@ void ApPredictMethods::GetCredibleIntervalSamplesForThisConcentration(
 
             double apd90, apd50, upstroke, peak, peak_time, ca_max, ca_min;
             OdeSolution solution = SteadyStatePacingExperiment(mpModel, apd90, apd50, upstroke, peak, peak_time, ca_max, ca_min,
-                                                               0.1 /*ms printing timestep*/, mConcs[concIndex]);
+                                                               mConcs[concIndex]);
 
             std::vector<double> qois;
             qois.push_back(apd90);
@@ -1320,7 +1320,7 @@ void ApPredictMethods::CommonRunMethod()
         double apd90, apd50, upstroke, peak, peak_time, ca_max, ca_min;
         OdeSolution solution = SteadyStatePacingExperiment(
             mpModel, apd90, apd50, upstroke, peak, peak_time, ca_max, ca_min,
-            0.1 /*ms printing timestep*/, mConcs[conc_index]);
+            mConcs[conc_index]);
 
         if (DidErrorOccur())
         {
